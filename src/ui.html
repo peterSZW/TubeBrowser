@@ -1,0 +1,503 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>TubeBrowser</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f3f3f3;
+    --surface: #ffffff;
+    --border: #d9d9d9;
+    --text: #1c1c1c;
+    --muted: #6b6b6b;
+    --hover: rgba(0, 0, 0, 0.08);
+    --accent: #d93025;
+    --accent-text: #ffffff;
+    --ok: #188038;
+    --bar-height: 48px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #202124;
+      --surface: #2d2e31;
+      --border: #45464a;
+      --text: #e8eaed;
+      --muted: #9aa0a6;
+      --hover: rgba(255, 255, 255, 0.1);
+      --accent: #f1554a;
+      --ok: #81c995;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+    color: var(--text);
+    font: 13px/1.4 system-ui, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    user-select: none;
+    overflow: hidden;
+  }
+  button, input, select { font: inherit; color: inherit; }
+
+  #bar {
+    flex: none;
+    height: var(--bar-height);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 8px;
+    position: relative;
+  }
+  .icon {
+    flex: none;
+    width: 32px;
+    height: 32px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    cursor: pointer;
+    position: relative;
+  }
+  .icon:hover:not(:disabled), .text:hover:not(:disabled) { background: var(--hover); }
+  .icon:disabled { opacity: 0.35; cursor: default; }
+  .icon svg, #download svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .icon.active { background: var(--hover); }
+
+  #address { flex: 1; min-width: 80px; margin: 0 4px; }
+  #url {
+    width: 100%;
+    height: 32px;
+    padding: 0 14px;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    background: var(--surface);
+    outline: none;
+    user-select: text;
+  }
+  #url:focus { border-color: var(--accent); }
+
+  #quality {
+    flex: none;
+    height: 32px;
+    padding: 0 6px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+    cursor: pointer;
+  }
+  #download {
+    flex: none;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 16px;
+    background: var(--accent);
+    color: var(--accent-text);
+    font-weight: 600;
+    cursor: pointer;
+  }
+  #download:hover:not(:disabled) { filter: brightness(1.08); }
+  #download:disabled { background: var(--border); color: var(--muted); cursor: default; }
+
+  #help-open {
+    flex: none;
+    height: 32px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 16px;
+    background: none;
+    cursor: pointer;
+  }
+  #help-open:hover, #help-open.active { background: var(--hover); }
+
+  #badge {
+    position: absolute;
+    top: 1px;
+    right: 0;
+    min-width: 15px;
+    height: 15px;
+    padding: 0 4px;
+    border-radius: 8px;
+    background: var(--accent);
+    color: var(--accent-text);
+    font-size: 10px;
+    line-height: 15px;
+  }
+  #badge:empty { display: none; }
+
+  #loading {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2px;
+    overflow: hidden;
+    visibility: hidden;
+  }
+  #loading.on { visibility: visible; }
+  #loading::after {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 30%;
+    background: var(--accent);
+    animation: slide 1.1s ease-in-out infinite;
+  }
+  @keyframes slide { from { left: -30%; } to { left: 100%; } }
+
+  /* The toolbar webview is only the bar. The download list lives in a second,
+     smaller webview that floats over the page; `html.float` is that webview. */
+  html:not(.float) #panel { display: none; }
+  html.float #bar { display: none; }
+  html.float, html.float body { background: var(--surface); }
+  #panel {
+    height: 100%;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--border);
+    background: var(--surface);
+  }
+  #panel header {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 12px 4px 16px;
+  }
+  #panel h1 { margin: 0; font-size: 14px; }
+  .text {
+    padding: 4px 10px;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .text:hover:not(:disabled) { color: var(--text); }
+
+  #empty { margin: auto; padding: 16px; color: var(--muted); text-align: center; }
+  #jobs { flex: 1; min-height: 0; margin: 0; padding: 0 8px 8px; list-style: none; overflow-y: auto; }
+  #jobs:empty { display: none; }
+  #jobs:not(:empty) + #empty { display: none; }
+
+  .job { display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: 6px; }
+  .job:hover { background: var(--hover); }
+  .job .main { flex: 1; min-width: 0; }
+  .job .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .job .detail { color: var(--muted); overflow-wrap: anywhere; }
+  .job[data-phase="done"] .detail { color: var(--ok); }
+  .job[data-phase="failed"] .detail { color: var(--accent); user-select: text; }
+  .job .track { height: 4px; margin-top: 6px; border-radius: 2px; background: var(--border); overflow: hidden; position: relative; }
+  .job .fill { height: 100%; width: 0; border-radius: 2px; background: var(--accent); transition: width 0.2s; }
+  .job .track.busy .fill { width: 30%; position: absolute; animation: slide 1.1s ease-in-out infinite; transition: none; }
+  .job .track[hidden] { display: none; }
+  .job .actions { flex: none; display: flex; gap: 2px; }
+
+  /* Help is another copy of this document (`html.help`), in its own webview.
+     It does not share layout with the download list. */
+  html:not(.help) #help { display: none; }
+  html.help #bar { display: none; }
+  html.help, html.help body { background: var(--surface); }
+  #help {
+    height: 100%;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--border);
+    background: var(--surface);
+  }
+  html.help #help { flex: 1; }
+  #help header {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 12px 8px 20px;
+    border-bottom: 1px solid var(--border);
+  }
+  #help h1 { margin: 0; font-size: 15px; }
+  #help-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 8px 22px 28px;
+    user-select: text;
+    line-height: 1.65;
+  }
+  #help-body h2 { margin: 18px 0 6px; font-size: 13px; }
+  #help-body p { margin: 0 0 8px; }
+  #help-body ul { margin: 0 0 8px; padding-left: 1.3em; }
+  #help-body li { margin: 2px 0; }
+  #help-body code {
+    font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+    font-size: 12px;
+    padding: 0 3px;
+    border-radius: 3px;
+    background: var(--hover);
+  }
+</style>
+</head>
+<body>
+  <div id="bar">
+    <button class="icon" id="back" title="后退" disabled>
+      <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+    <button class="icon" id="forward" title="前进" disabled>
+      <svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>
+    </button>
+    <button class="icon" id="reload" title="刷新">
+      <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></svg>
+    </button>
+    <button class="icon" id="home" title="YouTube 首页">
+      <svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7"/><path d="M6 10v9h12v-9"/></svg>
+    </button>
+
+    <form id="address">
+      <input id="url" type="text" spellcheck="false" autocomplete="off" placeholder="输入网址，或搜索 YouTube">
+    </form>
+
+    <select id="quality" title="下载画质">
+      <option value="best">最高画质</option>
+      <option value="1080" selected>1080p</option>
+      <option value="720">720p</option>
+      <option value="480">480p</option>
+      <option value="audio">仅音频</option>
+    </select>
+    <button id="download" disabled>
+      <svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg>
+      下载
+    </button>
+    <button class="icon" id="toggle" title="下载列表">
+      <svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h14"/></svg>
+      <span id="badge"></span>
+    </button>
+    <button id="help-open" title="技术实现说明">帮助</button>
+    <div id="loading"></div>
+  </div>
+
+  <section id="panel">
+    <header>
+      <h1>下载</h1>
+      <span>
+        <button class="text" id="open-dir">打开下载文件夹</button>
+        <button class="text" id="close-panel">关闭</button>
+      </span>
+    </header>
+    <ul id="jobs"></ul>
+    <p id="empty">还没有下载任务。打开一个 YouTube 视频，然后点击“下载”。</p>
+  </section>
+
+  <section id="help">
+    <header>
+      <h1>TubeBrowser 是怎么实现的</h1>
+      <button class="text" id="help-close">关闭</button>
+    </header>
+    <div id="help-body">
+      <p>这是一个用 Rust 写的桌面壳，窗口库是 tao，网页控件是 wry。Windows 上页面由 WebView2 渲染，macOS 上由 WKWebView 渲染。它不是多标签浏览器，也没有自选下载目录：始终只有一个内容页，视频文件固定进系统的“下载”文件夹。</p>
+
+      <h2>四个子 WebView</h2>
+      <p>主窗口里叠了四个系统 WebView，共用同一个 <code>WebContext</code>。工具栏、下载列表和这份说明其实是同一份 <code>ui.html</code>，用 <code>include_str!</code> 编译进程序，再各自 <code>with_html</code> 载入。</p>
+      <ul>
+        <li>工具栏高 48 逻辑像素，贴在窗口顶部。导航被限制在 <code>about:</code> 和 <code>data:</code>，新窗口请求直接拒绝，所以网页换不掉这层界面。</li>
+        <li>内容页从 <code>https://www.youtube.com/</code> 打开，铺满工具栏以下的全部客户区。后退、前进、刷新、地址都作用在这一个 WebView 上。</li>
+        <li>下载列表是另一份 <code>ui.html</code>，根元素带 <code>class="float"</code>。它浮在页面右上角（宽 420、高 360、边距 8 逻辑像素）。打开或关闭只改它自己的可见性，不改内容页的矩形。</li>
+        <li>帮助是再一份，根元素带 <code>class="help"</code>。宽度最多 760，四周留 20，高度用掉工具栏下面的剩余空间。关闭时只是 <code>set_visible(false)</code>，内容页的位置和大小保持打开之前的样子。</li>
+      </ul>
+      <p>内容页的宿主窗口是异步创建的，建好后会排到先前的子窗口上面，而 <code>set_bounds</code> 不改变叠放顺序。下载列表或帮助处于打开状态时，<code>layout</code> 以及每次页面开始加载都会把对应窗口再提到最前。Windows 上这是 <code>SetWindowPos</code>，插入位置 <code>HWND_TOP</code>，并带上不移动、不改大小、不激活的标志。帮助在下载列表之后提升，所以两者同时打开时说明盖在列表上面。客户区宽或高小于 1 逻辑像素（窗口最小化）时 <code>layout</code> 直接返回。</p>
+      <p>工具栏必须单独做一个 WebView，是因为内容页不可信。如果按钮画在 YouTube 的 DOM 里，页面脚本可以改地址栏、吞掉点击，或者用全屏盖住它。分开之后，内容页能发的 IPC 只有三个纯文本通知：<code>nav</code>、<code>fs:1</code>、<code>fs:0</code>。宿主收到后再自己读 WebView 的真实 URL、前进后退状态和文档标题，不把网页传来的字符串当命令。工具栏发的才是命令：一行 JSON，用 <code>cmd</code> 区分（<code>navigate</code>、<code>download</code>、<code>panel</code>、<code>help</code> 等），serde 按 camelCase 反序列化。WebView 只能在 tao 事件循环那条线程上动；下载线程和网页回调都通过 <code>EventLoopProxy</code> 把 <code>UserEvent</code> 送回来。事件循环使用 <code>ControlFlow::Wait</code>。</p>
+      <p><code>float</code> 和 <code>help</code> 这两个 class 是在载入前写进 HTML 字符串的，没有用初始化脚本。wry 的 <code>with_html</code> 走 <code>NavigateToString</code>，而 <code>with_initialization_script</code> 跑在随后被换掉的空白文档上，加在根元素上的 class 留不下来。</p>
+      <p>配置目录在 <code>dirs::data_local_dir()</code> 下的 <code>TubeBrowser</code>：Windows 是 <code>%LOCALAPPDATA%\TubeBrowser</code>，macOS 是 <code>~/Library/Application Support/TubeBrowser</code>。其中 <code>webview</code> 子目录是 Windows 上 WebView2 的配置（Cookie 和登录态）。WKWebView 用自己的存储，不走这个目录。</p>
+
+      <h2>地址栏和页内跳转</h2>
+      <p>YouTube 换视频走 History API，经常不触发整页加载，所以 <code>content.js</code> 作为初始化脚本注入每个页面。它只处理顶层 frame，iframe 里直接返回。脚本包住 <code>history.pushState</code> 和 <code>replaceState</code>，并监听 <code>popstate</code>、<code>hashchange</code> 以及 YouTube 自己的 <code>yt-navigate-finish</code>。每次只发 <code>nav</code>。宿主把这当成“请重读”的信号，然后调用内容 WebView 的 <code>url()</code>、<code>can_go_back()</code>、<code>can_go_forward()</code>，把结果用 <code>tb.setNav</code> 推给工具栏。</p>
+      <p>地址栏正在输入时不能被这次推送盖掉。点进页面会把键盘焦点交给另一个 WebView，但这边的输入框仍可能是 <code>document.activeElement</code>，所以要同时看 <code>document.hasFocus()</code>。输入框失焦时恢复成当前 URL。慢导航还没提交时，地址栏显示宿主记住的 <code>pending_url</code>，而不是内容页上一个地址。</p>
+      <p>提交地址栏时走 <code>resolve_input</code>。去掉空白后：空字符串打开 YouTube 首页；已经是 <code>http://</code> 或 <code>https://</code> 的原样加载；没有空白、没有冒号、主机名至少两段且每段都非空的，补上 <code>https://</code>；其余当成 YouTube 搜索。搜索词是手写编码的：未保留字符原样，空格变成 <code>+</code>，其他字节写成 <code>%XX</code>。因此 <code>javascript:</code> 不会当脚本执行，只会变成一条搜索。<code>load</code> 也只接受 http 或 https。</p>
+      <p>内容页如果请求新窗口（<code>window.open</code>、带 target 的链接），宿主拒绝弹出，把那个 URL 交给当前内容页打开。没有第二个标签。</p>
+      <p>“下载”按钮只在 <code>is_video_url</code> 为真时可用。必须是 https，主机是 <code>youtube.com</code>（可以带 <code>www.</code>、<code>m.</code>、<code>music.</code>）或 <code>youtu.be</code>。路径得是带非空 <code>v=</code> 的 <code>watch</code>、非空的 <code>shorts/</code> 或 <code>live/</code>，或者 <code>youtu.be/</code> 后面的视频 id。首页、频道、搜索结果、播放列表页（没有视频 id）、http、以及其他网站都不算。</p>
+
+      <h2>全屏</h2>
+      <p><code>content.js</code> 监听 <code>fullscreenchange</code>，有全屏元素就发 <code>fs:1</code>，否则发 <code>fs:0</code>。Windows 上宿主把 tao 窗口设成无边框全屏，并藏起工具栏、下载列表和帮助，内容页铺满。macOS 上 WKWebView 会自己把全屏视频挪进一个独立窗口，所以这段代码直接返回，不再把外层窗口也设成全屏。</p>
+
+      <h2>下载，以及为什么要交出 Cookie</h2>
+      <p>点下载时宿主再查一次当前 URL，然后用内容 WebView 的 <code>cookies_for_url(https://www.youtube.com/)</code> 导出 Cookie。导出的是内容页的登录态，不是工具栏那个本地页面。YouTube 在很多网络上会拒绝匿名下载；yt-dlp 的 stderr 里如果出现 <code>Sign in to confirm</code>，界面会提示先在这个浏览器里登录 YouTube 再试。</p>
+      <p><code>cookie_file</code> 把 Cookie 写成 Netscape 格式，也就是 yt-dlp <code>--cookies</code> 读的那种。Cookie API 会丢掉域名前导的点，代码一律加回点，并把“包含子域”那一列写成 <code>TRUE</code>，这样 <code>.youtube.com</code> 的 Cookie 能带到 <code>www.youtube.com</code>。HttpOnly 的行以 <code>#HttpOnly_</code> 开头。没有域名的，或者名字、值、路径里含有制表符或换行的，直接跳过。会话 Cookie 的过期时间写 0。</p>
+      <p>有 Cookie 时，内容写到该任务自己的临时目录 <code>tmp/job-{进程号}-{任务号}/cookies.txt</code>。Unix 上文件模式是 <code>0o600</code>；Windows 上没有再改 ACL，文件放在当前用户的本地应用数据目录里。这个路径以 <code>--cookies</code> 传给 yt-dlp。没有 Cookie 就不写文件，也不加这个参数。任务无论成功、失败还是取消，工作线程都会 <code>remove_dir_all</code> 整个临时目录，Cookie 和没下完的分片一起删掉。退出时 <code>shutdown</code> 对还在跑的任务做同样的清理。</p>
+      <p>每个任务一个线程。安装外部工具时用一把互斥锁，避免两个任务同时去下载同一个程序。半成品留在临时目录（<code>--paths temp:</code>），只有完成的文件才进下载文件夹。输出模板是 <code>%(title).150B [%(id)s].%(ext)s</code>，标题先截到大约 150 字节，并带上视频 id，避免重名。参数里有 <code>--no-playlist</code>，即使地址上挂着播放列表，也只下当前这一条。传给 yt-dlp 的初始标题是文档标题去掉末尾的 <code> - YouTube</code>；解析出真正的标题后，进度行会把它换掉。</p>
+      <p>进度不解析 yt-dlp 的人类可读输出。stdout 被收成以 <code>TB|</code> 开头的行：<code>T</code> 是标题，<code>P</code> 是进度（视频编码字段为 <code>none</code> 时算音频轨），<code>M</code> 是进入后处理（界面显示正在处理文件），<code>F</code> 是移动完成后的路径。stderr 只留最后 40 行，失败时从最后一条 <code>ERROR:</code> 取说明。下载线程不能直接刷新界面，它置一个 <code>AtomicBool</code> 并投递 <code>JobsChanged</code>，连发的进度会被并成一次 <code>tb.setJobs</code>。工具栏和下载列表两边都执行这段脚本。阶段是 <code>preparing</code>、<code>downloading</code>、<code>merging</code>、<code>done</code>、<code>failed</code>、<code>canceled</code>。正在进行的个数显示在工具栏角标上。</p>
+      <p>取消时先把标志置上，再按进程号杀进程树。Windows 用 <code>taskkill /T /F</code>；Unix 上启动子进程时把它放进新的进程组（<code>process_group(0)</code>），然后对进程组发 <code>SIGTERM</code>，这样 yt-dlp 拉起的 ffmpeg、以及它自己再套出来的那一层进程都会停。Windows 上这些子进程带 <code>CREATE_NO_WINDOW</code>，不弹控制台。从列表里“移除”只删界面上已结束的记录，不删已经下好的文件。</p>
+
+      <h2>画质和封装</h2>
+      <p>画质下拉框的值对应 <code>Quality</code>：<code>best</code>、<code>1080</code>、<code>720</code>、<code>480</code>、<code>audio</code>。</p>
+      <ul>
+        <li>仅音频：<code>--format ba[ext=m4a]/ba</code>，优先 m4a，否则任意最佳音频。不合并，也不依赖 ffmpeg。</li>
+        <li>有 ffmpeg 时：<code>--format bv*+ba/b --merge-output-format mp4/mkv</code>。先取最好的纯视频加最好的纯音频，没有这种组合再退到已经含有音视频的单文件 <code>b</code>。YouTube 在高于大约 360p 的档位上把视频和音频分开给，必须用 ffmpeg 合成。容器按 mp4、mkv 的顺序：H.264 + AAC 一般得到 mp4；VP9 或 AV1 合并不进 mp4 时落到 mkv。</li>
+        <li>1080p、720p、480p 额外加 <code>--format-sort res:高度,vcodec:h264,acodec:m4a</code>。这是排序偏好，不是把更高清晰度从格式列表里删掉的过滤器。它让 yt-dlp 优先接近该高度，并优先 H.264 和 AAC，这样结果通常是到处能放的 mp4。</li>
+        <li>最高画质不加这条排序，因此只有 VP9 或 AV1 的 4K 仍然选得到，合并结果常常是 mkv。</li>
+        <li>找不到 ffmpeg 时只能 <code>--format b</code>，也就是站点已经混流好的单文件，清晰度上不去。若当时选的不是仅音频，完成后界面会写明：未找到 ffmpeg，只能下载低清晰度的单文件格式。</li>
+      </ul>
+      <p>JS 运行时通过 <code>--js-runtimes deno:&lt;路径&gt;</code> 交给 yt-dlp。没有它，YouTube 播放器的挑战解不开，大多数分开的格式都不可用。找到 ffmpeg 时再加 <code>--ffmpeg-location</code>，指向它所在的目录。</p>
+
+      <h2>yt-dlp、deno、ffmpeg 怎么装</h2>
+      <p>第一次下载时 <code>tools::ensure</code> 把缺的程序放进应用数据目录的 <code>bin</code>。已经在 <code>PATH</code> 里的会直接用。macOS 的图形进程继承不到 shell 配的 PATH，所以另外检查 <code>/opt/homebrew/bin</code> 和 <code>/usr/local/bin</code>。</p>
+      <ul>
+        <li>yt-dlp：<code>bin</code> 里已经有托管副本就用它，并最多每 3 天跑一次 <code>--update</code>（时间戳文件是 <code>bin/.yt-dlp-update-check</code>，单次限时 90 秒）。更新失败不算错误，旧的继续用。还没有托管副本时先找 PATH，再没有就从 GitHub 的 latest 下载：Windows 是 <code>yt-dlp.exe</code>，macOS 是 <code>yt-dlp_macos</code>。下载后要能跑通 <code>--version</code>，否则删掉并报错。</li>
+        <li>deno：同样先看 <code>bin</code> 和 PATH。否则按架构下载 denoland 的 zip：Windows 是 <code>x86_64-pc-windows-msvc</code> 或 <code>aarch64-pc-windows-msvc</code>，macOS 是 <code>x86_64-apple-darwin</code> 或 <code>aarch64-apple-darwin</code>。解压时只接受文件名正好是 <code>deno</code>（或带 <code>.exe</code>）的条目，并用条目自己的文件名而不是 zip 里的路径，避免写出目录外。</li>
+        <li>ffmpeg：只在 Windows 上自动安装。用的是 yt-dlp/FFmpeg-Builds 的 <code>ffmpeg-master-latest-win64-gpl-shared.zip</code>（共享库构建，比静态包小）。直接解进最终目录，因为 Windows 在目录里还有文件被占用时拒绝改名（杀毒扫描常会这样）。只要 <code>bin</code> 子目录里的文件，跳过 ffplay。<code>.installed</code> 标记最后才写，中途崩溃留下的半截目录不会被当成可用。macOS 没有可直接拉取的官方静态构建，找不到就返回空，下载退回单文件格式，并在界面上提示可以用 <code>brew install ffmpeg</code>。</li>
+      </ul>
+      <p>这三个文件的下载都支持续传。先写到 <code>.part</code>，已有内容就带 <code>Range</code>。超过 1 小时的半截文件会丢掉，因为 “latest” 这个 URL 指向的内容可能已经换过。HTTP 206 接着下，416 从头来，5xx 重试。连续 6 次没有任何新字节就放弃，两次之间停 2 秒。TLS 用系统证书库（ureq 的 native-tls），这样在公司代理后面仍然认本机已经信任的根证书。</p>
+
+      <h2>文件放在哪里</h2>
+      <ul>
+        <li>程序数据：<code>%LOCALAPPDATA%\TubeBrowser</code>（Windows）或 <code>~/Library/Application Support/TubeBrowser</code>（macOS）。<code>bin</code> 放工具，<code>tmp</code> 放每个任务的分片和 Cookie，<code>webview</code> 放 Windows 上的 WebView2 配置。</li>
+        <li>成品：<code>dirs::download_dir()</code>，没有则用主目录下的 <code>Downloads</code>。界面里不能改这个位置。“打开下载文件夹”在 Windows 上启动 <code>explorer</code>，在 macOS 上启动 <code>open</code>。“打开位置”用 <code>explorer /select,</code> 或 <code>open -R</code>，让文件在文件夹里被选中。</li>
+      </ul>
+
+      <h2>macOS 上多做的三件事</h2>
+      <ul>
+        <li>Google 拒绝用 WKWebView 默认 UA 登录，因为里面没有 Safari 的版本标记。内容页被固定成 <code>Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Safari/605.1.15</code>。Windows 上不改 UA。</li>
+        <li>不捆绑、也不自动下载 ffmpeg。装在 Homebrew 默认位置时，上面说的额外 PATH 能找到它；找不到就只能下单文件格式。</li>
+        <li><code>Cmd+C/V/X/A</code> 和 <code>Cmd+Q</code> 走系统菜单栏，没有对应菜单项时，WebView 里这些快捷键是空的。所以用 muda 建了应用菜单（隐藏、退出）和编辑菜单（撤销、重做、剪切、复制、粘贴、全选），并 <code>init_for_nsapp</code>。</li>
+      </ul>
+    </div>
+  </section>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const send = (cmd, args) => window.ipc.postMessage(JSON.stringify({ cmd, ...args }));
+
+  const url = $('url');
+  let currentUrl = '';
+  let panelOpen = false;
+  let helpOpen = false;
+
+  $('back').onclick = () => send('back');
+  $('forward').onclick = () => send('forward');
+  $('reload').onclick = () => send('reload');
+  $('home').onclick = () => send('home');
+  $('open-dir').onclick = () => send('openDir');
+  $('close-panel').onclick = () => send('panel', { open: false });
+  $('help-open').onclick = () => setHelp(!helpOpen, true);
+  $('help-close').onclick = () => send('help', { open: false });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    const root = document.documentElement;
+    if (root.classList.contains('float')) send('panel', { open: false });
+    else if (root.classList.contains('help')) send('help', { open: false });
+    else if (helpOpen) setHelp(false, true);
+  });
+  $('download').onclick = () => send('download', { quality: $('quality').value });
+  $('toggle').onclick = () => setPanel(!panelOpen, true);
+
+  $('address').onsubmit = (event) => {
+    event.preventDefault();
+    send('navigate', { input: url.value });
+    url.blur();
+  };
+  url.onfocus = () => url.select();
+  url.onblur = () => { url.value = currentUrl; };
+  url.onkeydown = (event) => {
+    if (event.key === 'Escape') url.blur();
+  };
+
+  function setPanel(open, notify) {
+    panelOpen = open;
+    $('toggle').classList.toggle('active', open);
+    if (notify) send('panel', { open });
+  }
+
+  // Same contract as setPanel: the host calls this with no second argument.
+  function setHelp(open, notify) {
+    helpOpen = open;
+    $('help-open').classList.toggle('active', open);
+    if (notify) send('help', { open });
+  }
+
+  // Whether the user is typing an address, in which case it must not be
+  // overwritten. Clicking into the page moves keyboard focus to the other
+  // webview but leaves the input as this document's active element, so the
+  // document's own focus has to be checked too.
+  const editingAddress = () => document.activeElement === url && document.hasFocus();
+
+  function setNav(state) {
+    currentUrl = state.url;
+    if (!editingAddress()) url.value = state.url;
+    $('back').disabled = !state.canBack;
+    $('forward').disabled = !state.canForward;
+    $('download').disabled = !state.canDownload;
+    $('download').title = state.canDownload ? '下载当前视频' : '打开一个 YouTube 视频页面后即可下载';
+    $('loading').classList.toggle('on', state.loading);
+  }
+
+  const ACTIVE = ['preparing', 'downloading', 'merging'];
+  const rows = new Map();
+
+  function createRow(job) {
+    const li = document.createElement('li');
+    li.className = 'job';
+    li.innerHTML =
+      '<div class="main"><div class="title"></div><div class="detail"></div>' +
+      '<div class="track"><div class="fill"></div></div></div>' +
+      '<div class="actions">' +
+      '<button class="text" data-act="reveal">打开位置</button>' +
+      '<button class="text" data-act="cancel">取消</button>' +
+      '<button class="text" data-act="remove">移除</button></div>';
+    li.querySelector('.actions').onclick = (event) => {
+      const act = event.target.dataset.act;
+      if (act) send(act, { id: job.id });
+    };
+    return li;
+  }
+
+  // Rows are updated in place so hover state and clicks survive the frequent
+  // progress updates.
+  function setJobs(jobs) {
+    const list = $('jobs');
+    const seen = new Set();
+    for (const job of jobs) {
+      seen.add(job.id);
+      let li = rows.get(job.id);
+      if (!li) {
+        li = createRow(job);
+        rows.set(job.id, li);
+        list.prepend(li);
+      }
+      const active = ACTIVE.includes(job.phase);
+      li.dataset.phase = job.phase;
+      li.querySelector('.title').textContent = job.title || '视频';
+      li.querySelector('.title').title = job.title;
+      li.querySelector('.detail').textContent = job.detail;
+      const track = li.querySelector('.track');
+      track.hidden = !active;
+      track.classList.toggle('busy', job.percent == null);
+      li.querySelector('.fill').style.width = job.percent == null ? '' : job.percent + '%';
+      li.querySelector('[data-act=reveal]').hidden = !job.file;
+      li.querySelector('[data-act=cancel]').hidden = !active;
+      li.querySelector('[data-act=remove]').hidden = active;
+    }
+    for (const [id, li] of rows) {
+      if (!seen.has(id)) {
+        li.remove();
+        rows.delete(id);
+      }
+    }
+    const running = jobs.filter((job) => ACTIVE.includes(job.phase)).length;
+    $('badge').textContent = running || '';
+  }
+
+  window.tb = { setNav, setJobs, setPanel, setHelp };
+  send('ready');
+})();
+</script>
+</body>
+</html>
